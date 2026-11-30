@@ -14,6 +14,7 @@ using FluentValidation;
 using MassTransit;
 using Microsoft.EntityFrameworkCore;
 using Microsoft.OpenApi;
+using Prometheus;
 using Serilog;
 using Serilog.Formatting.Compact;
 
@@ -151,9 +152,20 @@ async Task SeedUserIfConfiguredAsync(IServiceScope scope, string displayName, st
     Log.Information("Seeded {Role} account for {Email}", role, email);
 }
 
+// Prometheus request metrics (latency histogram, count by status code).
+// Deliberately the FIRST middleware, outside UseExceptionHandler: an unhandled
+// exception only becomes a 500 once the exception handler has run, so metrics
+// placed inside it never see that status and silently drop every 5xx -- found
+// by measurement (6 real 500s absent from the error-rate panel). It also runs
+// before authentication, so 401/403 are counted. The /metrics endpoint is
+// cluster-internal only: Kong has no route to it and a NetworkPolicy lets
+// only Prometheus reach this pod's port.
+app.UseHttpMetrics();
+
 app.UseExceptionHandler();
 
 app.UseSerilogRequestLogging();
+
 
 app.UseSwagger();
 app.UseSwaggerUI();
@@ -174,6 +186,7 @@ static IResult GetVersion()
 }
 
 app.MapHealthChecks("/health");
+app.MapMetrics();
 app.MapGet("/version", GetVersion);
 
 app.MapUserEndpoints(GetVersion);
