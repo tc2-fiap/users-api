@@ -15,7 +15,7 @@ Brings up this service plus its own Postgres (and RabbitMQ, since it publishes `
 
 ## Run as part of the system
 
-Deployed by the [`orchestration`](https://github.com/tc2-fiap/orchestration) Helm chart alongside the other four backend services and the frontend — see [`../orchestration/README.en-US.md`](../orchestration/README.en-US.md). Reached through the shared Ingress at `/api/users/*`.
+Deployed by the [`orchestration`](https://github.com/tc2-fiap/orchestration) Helm chart alongside the other services and the frontend — see [`../orchestration/README.en-US.md`](../orchestration/README.en-US.md). Reached through the Kong API Gateway (the single entry point) at `/api/users/*`. It exposes Prometheus request metrics at `/metrics` (cluster-internal: Kong has no route to it, and a NetworkPolicy lets only Prometheus reach it — `notes.md` 101).
 
 ## What's here
 

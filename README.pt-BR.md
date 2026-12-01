@@ -15,7 +15,7 @@ Sobe este serviço mais seu próprio Postgres (e RabbitMQ, já que ele publica `
 
 ## Rodar como parte do sistema
 
-Implantado pelo chart Helm [`orchestration`](https://github.com/tc2-fiap/orchestration) junto com os outros quatro serviços de backend e o frontend — ver [`../orchestration/README.pt-BR.md`](../orchestration/README.pt-BR.md). Acessado pelo Ingress compartilhado em `/api/users/*`.
+Implantado pelo chart Helm [`orchestration`](https://github.com/tc2-fiap/orchestration) junto com os outros serviços e o frontend — ver [`../orchestration/README.pt-BR.md`](../orchestration/README.pt-BR.md). Acessado pelo API Gateway Kong (a entrada única) em `/api/users/*`. Expõe métricas de requisições para o Prometheus em `/metrics` (interno ao cluster: o Kong não tem rota para ele, e uma NetworkPolicy só deixa o Prometheus alcançá-lo — `notes.md` 101).
 
 ## O que tem aqui
 
