@@ -25,6 +25,9 @@ Log.Logger = new LoggerConfiguration()
 
 var builder = WebApplication.CreateBuilder(args);
 
+// Do not announce the web server ("Server: Kestrel") to every client (notes.md 110).
+builder.WebHost.ConfigureKestrel(options => options.AddServerHeader = false);
+
 builder.Host.UseSerilog((context, services, configuration) => configuration
     .ReadFrom.Configuration(context.Configuration)
     .Enrich.FromLogContext()
@@ -167,8 +170,13 @@ app.UseExceptionHandler();
 app.UseSerilogRequestLogging();
 
 
-app.UseSwagger();
-app.UseSwaggerUI();
+// The API documentation is a development aid: on by default only in Development, and switched on elsewhere with
+// Swagger__Enabled=true (the standalone docker-compose files do). In the cluster it is off (notes.md 110).
+if (app.Environment.IsDevelopment() || app.Configuration.GetValue<bool>("Swagger:Enabled"))
+{
+    app.UseSwagger();
+    app.UseSwaggerUI();
+}
 
 app.UseAuthentication();
 app.UseAuthorization();

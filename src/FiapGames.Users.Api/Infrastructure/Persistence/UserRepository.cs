@@ -1,6 +1,7 @@
 using FiapGames.Shared.Kernel.Pagination;
 using FiapGames.Users.Api.Application.Abstractions;
 using FiapGames.Users.Api.Domain;
+using FiapGames.Shared.Infrastructure;
 using Microsoft.EntityFrameworkCore;
 
 namespace FiapGames.Users.Api.Infrastructure.Persistence;
@@ -66,7 +67,7 @@ public sealed class UserRepository : IUserRepository
         var query = _context.Users.AsQueryable();
 
         if (!string.IsNullOrWhiteSpace(name))
-            query = query.Where(u => EF.Functions.ILike(u.Name, $"%{name}%"));
+            query = query.Where(u => EF.Functions.ILike(u.Name, $"%{LikePattern.Escape(name)}%", LikePattern.EscapeCharacter));
 
         query = query.OrderBy(u => u.Name);
 

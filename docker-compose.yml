@@ -42,6 +42,7 @@ services:
       - "8081:8080"
     environment:
       ASPNETCORE_ENVIRONMENT: Production
+      Swagger__Enabled: "true"   # standalone development only; off in the cluster (notes.md 110)
       Postgres__Host: postgres
       Postgres__Port: "5432"
       Postgres__Database: fiap_games
