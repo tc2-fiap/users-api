@@ -6,6 +6,8 @@ namespace FiapGames.Users.Api.Application.Abstractions;
 
 public interface IUserRepository : IRepository<User>
 {
+    Task<IReadOnlyList<User>> GetByIdsAsync(IEnumerable<Guid> ids, CancellationToken cancellationToken = default);
+
     Task<User?> GetByEmailAsync(string email, CancellationToken cancellationToken = default);
 
     Task<User?> GetByGoogleSubjectIdAsync(string googleSubjectId, CancellationToken cancellationToken = default);

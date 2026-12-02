@@ -95,6 +95,23 @@ public static class UserEndpoints
             return Results.Ok(new { id, email = user.FindFirstValue(ClaimTypes.Email) });
         }).RequireAuthorization();
 
+        // Masked display names ("Ana S.") for a handful of ids, for catalog-api to label the authors of reviews. Open to
+        // any signed-in user because it reveals only that, never an e-mail; the full record stays admin-only below.
+        // Capped so it cannot be used to walk the user table.
+        group.MapGet("/names", async (string? ids, IUserService service, CancellationToken cancellationToken) =>
+        {
+            var parsed = (ids ?? string.Empty)
+                .Split(',', StringSplitOptions.RemoveEmptyEntries | StringSplitOptions.TrimEntries)
+                .Select(s => Guid.TryParse(s, out var g) ? g : (Guid?)null)
+                .Where(g => g.HasValue)
+                .Select(g => g!.Value)
+                .Distinct()
+                .Take(50)
+                .ToList();
+
+            return Results.Ok(await service.GetDisplayNamesAsync(parsed, cancellationToken));
+        }).RequireAuthorization();
+
         // Admin-only: this is a lookup by arbitrary id, not the caller's own
         // profile (that's GET /me) — without a role check here, any
         // authenticated Player could read any other user's record by

@@ -315,4 +315,26 @@ public class UserServiceTests
         Assert.Equal(user.Email, result.Items.First().Email);
         await _repository.Received(1).SearchAdminAsync(Arg.Any<PagedRequest>(), "Jane", Arg.Any<CancellationToken>());
     }
+
+    [Fact]
+    public async Task GetDisplayNamesAsync_ReturnsMaskedNamesAndNeverTheEmail()
+    {
+        var user = new User("Ana Maria Souza", "ana@example.com", "hash");
+        _repository.GetByIdsAsync(Arg.Any<IEnumerable<Guid>>(), Arg.Any<CancellationToken>()).Returns([user]);
+
+        var result = await _sut.GetDisplayNamesAsync([user.Id]);
+
+        var entry = Assert.Single(result);
+        Assert.Equal(user.Id, entry.Id);
+        Assert.Equal("Ana S.", entry.DisplayName);
+        Assert.DoesNotContain("ana@example.com", entry.DisplayName);
+    }
+
+    [Fact]
+    public async Task GetDisplayNamesAsync_LeavesOutIdsThatDoNotExist()
+    {
+        _repository.GetByIdsAsync(Arg.Any<IEnumerable<Guid>>(), Arg.Any<CancellationToken>()).Returns(Array.Empty<User>());
+
+        Assert.Empty(await _sut.GetDisplayNamesAsync([Guid.NewGuid()]));
+    }
 }

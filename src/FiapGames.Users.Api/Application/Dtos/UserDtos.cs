@@ -23,3 +23,6 @@ public sealed record UserEventResponse(Guid Id, string EventType, string Payload
     public static UserEventResponse FromDomain(Domain.UserEvent userEvent) =>
         new(userEvent.Id, userEvent.EventType, userEvent.Payload, userEvent.OccurredAtUtc);
 }
+
+/// <summary>What other users may see of someone: an id and a masked display name, never an e-mail (notes.md 108).</summary>
+public sealed record UserDisplayNameResponse(Guid Id, string DisplayName);

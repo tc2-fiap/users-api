@@ -161,6 +161,12 @@ public sealed class UserService : IUserService
         _logger.LogInformation("Token {Jti} revoked via logout", jti);
     }
 
+    public async Task<IReadOnlyList<UserDisplayNameResponse>> GetDisplayNamesAsync(IEnumerable<Guid> ids, CancellationToken cancellationToken = default)
+    {
+        var users = await _repository.GetByIdsAsync(ids, cancellationToken);
+        return users.Select(u => new UserDisplayNameResponse(u.Id, Domain.DisplayName.Mask(u.Name))).ToList();
+    }
+
     public async Task<Result<UserResponse>> GetByIdAsync(Guid id, CancellationToken cancellationToken = default)
     {
         var user = await _repository.GetByIdAsync(id, cancellationToken);

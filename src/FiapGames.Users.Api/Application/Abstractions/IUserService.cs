@@ -15,6 +15,9 @@ public interface IUserService
 
     Task LogoutAsync(string jti, DateTime expiresAtUtc, CancellationToken cancellationToken = default);
 
+    /// <summary>Masked display names for a set of users (any signed-in user may ask; never returns e-mails). Unknown ids are left out.</summary>
+    Task<IReadOnlyList<UserDisplayNameResponse>> GetDisplayNamesAsync(IEnumerable<Guid> ids, CancellationToken cancellationToken = default);
+
     Task<Result<UserResponse>> GetByIdAsync(Guid id, CancellationToken cancellationToken = default);
 
     Task<PagedResult<UserResponse>> GetPagedAsync(PagedRequest request, CancellationToken cancellationToken = default);
