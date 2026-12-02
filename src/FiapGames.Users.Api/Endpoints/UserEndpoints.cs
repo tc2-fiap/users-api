@@ -1,6 +1,9 @@
 using System.Security.Claims;
 using FiapGames.Shared.Infrastructure.Extensions;
+using FiapGames.Shared.Infrastructure.Settings;
+using Microsoft.Extensions.Options;
 using FiapGames.Shared.Kernel.Pagination;
+using FiapGames.Shared.Kernel.Results;
 using FiapGames.Users.Api.Application.Abstractions;
 using FiapGames.Users.Api.Application.Dtos;
 using FluentValidation;
@@ -10,6 +13,20 @@ namespace FiapGames.Users.Api.Endpoints;
 
 public static class UserEndpoints
 {
+    // The browser's session is an HttpOnly cookie, so the login body does not need to hand the token to a script
+    // (notes.md 111). Command-line clients, the smoke and security tests opt in with "X-Return-Token: true" and
+    // keep using "Authorization: Bearer".
+    private static IResult SessionResult(HttpContext http, IOptions<JwtSettings> jwt, Result<LoginResponse> result)
+    {
+        if (result.IsFailure)
+            return result.ToHttpResult();
+
+        var login = result.Value;
+        SessionCookie.Append(http, login.AccessToken, login.ExpiresAtUtc, jwt.Value);
+        var wantsToken = string.Equals(http.Request.Headers["X-Return-Token"], "true", StringComparison.OrdinalIgnoreCase);
+        return Results.Ok(new { accessToken = wantsToken ? login.AccessToken : null, expiresAtUtc = login.ExpiresAtUtc });
+    }
+
     public static IEndpointRouteBuilder MapUserEndpoints(this IEndpointRouteBuilder endpoints, Func<IResult> getVersion)
     {
         var group = endpoints.MapGroup("/api/users").WithTags("Users");
@@ -46,6 +63,8 @@ public static class UserEndpoints
             LoginRequest request,
             IValidator<LoginRequest> validator,
             IUserService service,
+            HttpContext http,
+            IOptions<JwtSettings> jwt,
             CancellationToken cancellationToken) =>
         {
             var validation = await validator.ValidateAsync(request, cancellationToken);
@@ -53,13 +72,15 @@ public static class UserEndpoints
                 return Results.ValidationProblem(validation.ToDictionary());
 
             var result = await service.LoginAsync(request, cancellationToken);
-            return result.ToHttpResult();
+            return SessionResult(http, jwt, result);
         }).AllowAnonymous();
 
         group.MapPost("/login/google", async (
             GoogleLoginRequest request,
             IValidator<GoogleLoginRequest> validator,
             IUserService service,
+            HttpContext http,
+            IOptions<JwtSettings> jwt,
             CancellationToken cancellationToken) =>
         {
             var validation = await validator.ValidateAsync(request, cancellationToken);
@@ -67,7 +88,7 @@ public static class UserEndpoints
                 return Results.ValidationProblem(validation.ToDictionary());
 
             var result = await service.LoginWithGoogleAsync(request, cancellationToken);
-            return result.ToHttpResult();
+            return SessionResult(http, jwt, result);
         }).AllowAnonymous();
 
         // Best-effort revocation: publishes a TokenRevokedEvent for the
@@ -76,7 +97,7 @@ public static class UserEndpoints
         // jti/exp (shouldn't happen — JwtTokenService always sets both),
         // this still returns 204 rather than erroring — there's nothing
         // more the client can do differently.
-        group.MapPost("/logout", async (ClaimsPrincipal caller, IUserService service, CancellationToken cancellationToken) =>
+        group.MapPost("/logout", async (HttpContext http, IOptions<JwtSettings> jwt, ClaimsPrincipal caller, IUserService service, CancellationToken cancellationToken) =>
         {
             var jti = caller.FindFirstValue("jti");
             var expClaim = caller.FindFirstValue("exp");
@@ -86,13 +107,14 @@ public static class UserEndpoints
                 await service.LogoutAsync(jti, expiresAtUtc, cancellationToken);
             }
 
+            SessionCookie.Clear(http, jwt.Value);
             return Results.NoContent();
         }).RequireAuthorization();
 
         group.MapGet("/me", (ClaimsPrincipal user) =>
         {
             var id = user.FindFirstValue(ClaimTypes.NameIdentifier) ?? user.FindFirstValue("sub");
-            return Results.Ok(new { id, email = user.FindFirstValue(ClaimTypes.Email) });
+            return Results.Ok(new { id, email = user.FindFirstValue(ClaimTypes.Email), role = user.FindFirstValue(ClaimTypes.Role) });
         }).RequireAuthorization();
 
         // Masked display names ("Ana S.") for a handful of ids, for catalog-api to label the authors of reviews. Open to
