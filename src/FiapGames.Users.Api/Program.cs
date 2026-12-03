@@ -10,6 +10,7 @@ using FiapGames.Users.Api.Domain;
 using FiapGames.Users.Api.Endpoints;
 using FiapGames.Users.Api.Infrastructure.Auth;
 using FiapGames.Users.Api.Infrastructure.Persistence;
+using FiapGames.Users.Api.Infrastructure.Telemetry;
 using FluentValidation;
 using MassTransit;
 using Microsoft.EntityFrameworkCore;
@@ -51,6 +52,7 @@ builder.Services.AddJwtAuthentication(builder.Configuration);
 builder.Services.AddGlobalExceptionHandling();
 
 builder.Services.AddScoped<IUserRepository, UserRepository>();
+builder.Services.AddSingleton<IBusinessMetrics, PrometheusBusinessMetrics>();
 builder.Services.AddScoped<IUserService, UserService>();
 builder.Services.AddScoped<IGoogleTokenVerifier, GoogleTokenVerifier>();
 builder.Services.AddValidatorsFromAssemblyContaining<RegisterUserRequestValidator>();

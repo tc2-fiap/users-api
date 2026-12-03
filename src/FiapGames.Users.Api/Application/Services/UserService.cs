@@ -21,6 +21,7 @@ public sealed class UserService : IUserService
     private readonly IGoogleTokenVerifier _googleTokenVerifier;
     private readonly IPublishEndpoint _publishEndpoint;
     private readonly JwtSettings _jwtSettings;
+    private readonly IBusinessMetrics _metrics;
     private readonly ILogger<UserService> _logger;
 
     public UserService(
@@ -30,6 +31,7 @@ public sealed class UserService : IUserService
         IGoogleTokenVerifier googleTokenVerifier,
         IPublishEndpoint publishEndpoint,
         IOptions<JwtSettings> jwtSettings,
+        IBusinessMetrics metrics,
         ILogger<UserService> logger)
     {
         _repository = repository;
@@ -38,6 +40,7 @@ public sealed class UserService : IUserService
         _googleTokenVerifier = googleTokenVerifier;
         _publishEndpoint = publishEndpoint;
         _jwtSettings = jwtSettings.Value;
+        _metrics = metrics;
         _logger = logger;
     }
 
@@ -47,6 +50,7 @@ public sealed class UserService : IUserService
         if (existing is not null)
         {
             _logger.LogWarning("User registration rejected for {Email}: email already registered", request.Email);
+            _metrics.RegistrationAttempted(RegistrationOutcome.EmailAlreadyRegistered);
             return Result.Failure<UserResponse>(Error.Conflict("A user with this email already exists."));
         }
 
@@ -61,6 +65,7 @@ public sealed class UserService : IUserService
 
         await _publishEndpoint.Publish(userCreatedEvent, cancellationToken);
 
+        _metrics.RegistrationAttempted(RegistrationOutcome.Success);
         _logger.LogInformation("User {UserId} registered with email {Email}", user.Id, user.Email);
 
         return Result.Success(UserResponse.FromDomain(user));
@@ -71,12 +76,14 @@ public sealed class UserService : IUserService
         var user = await _repository.GetByEmailAsync(request.Email, cancellationToken);
         if (user is null)
         {
+            _metrics.LoginAttempted(LoginOutcome.InvalidCredentials);
             _logger.LogWarning("Login failed for {Email}: invalid credentials", request.Email);
             return Result.Failure<LoginResponse>(Error.Unauthorized("Invalid email or password."));
         }
 
         if (user.PasswordHash is null)
         {
+            _metrics.LoginAttempted(LoginOutcome.GoogleAccountWithoutPassword);
             _logger.LogWarning("Login failed for {Email}: account uses Google sign-in, has no password", request.Email);
             return Result.Failure<LoginResponse>(Error.Unauthorized("This account signs in with Google."));
         }
@@ -84,6 +91,7 @@ public sealed class UserService : IUserService
         var now = DateTime.UtcNow;
         if (user.IsLockedOut(now))
         {
+            _metrics.LoginAttempted(LoginOutcome.Locked);
             _logger.LogWarning("Login rejected for {Email}: account locked until {LockedUntilUtc}", request.Email, user.LockedUntilUtc);
             return Result.Failure<LoginResponse>(Error.Unauthorized("Too many failed attempts. Try again later."));
         }
@@ -94,6 +102,7 @@ public sealed class UserService : IUserService
             _repository.Update(user);
             await _repository.SaveChangesAsync(cancellationToken);
 
+            _metrics.LoginAttempted(LoginOutcome.InvalidCredentials);
             _logger.LogWarning("Login failed for {Email}: invalid credentials", request.Email);
             return Result.Failure<LoginResponse>(Error.Unauthorized("Invalid email or password."));
         }
@@ -104,6 +113,7 @@ public sealed class UserService : IUserService
 
         var token = _tokenService.GenerateToken(user.Id, user.Email, user.Role.ToString());
 
+        _metrics.LoginAttempted(LoginOutcome.Success);
         _logger.LogInformation("User {UserId} logged in", user.Id);
 
         return Result.Success(new LoginResponse(token, DateTime.UtcNow.AddMinutes(_jwtSettings.ExpiryMinutes)));
@@ -114,6 +124,7 @@ public sealed class UserService : IUserService
         var identity = await _googleTokenVerifier.VerifyAsync(request.IdToken, cancellationToken);
         if (identity is null)
         {
+            _metrics.LoginAttempted(LoginOutcome.GoogleRejected);
             _logger.LogWarning("Google sign-in rejected: invalid or unverifiable ID token");
             return Result.Failure<LoginResponse>(Error.Unauthorized("Invalid Google sign-in."));
         }
@@ -149,6 +160,7 @@ public sealed class UserService : IUserService
 
         var token = _tokenService.GenerateToken(user.Id, user.Email, user.Role.ToString());
 
+        _metrics.LoginAttempted(LoginOutcome.GoogleSuccess);
         _logger.LogInformation("User {UserId} logged in via Google", user.Id);
 
         return Result.Success(new LoginResponse(token, DateTime.UtcNow.AddMinutes(_jwtSettings.ExpiryMinutes)));

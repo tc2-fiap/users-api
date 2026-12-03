@@ -56,6 +56,22 @@ public class UsersApiIntegrationTests : IDisposable
     }
 
     [SkippableFact]
+    public async Task Metrics_count_registrations_and_logins_without_exposing_who()
+    {
+        var email = NewEmail();
+        await Register(email);
+        await LoginToken(email, StrongPassword);
+        await Factory.CreateClient().SendAsync(Login(email, "wrong-Passw0rd!", false));
+
+        var metrics = await (await Factory.CreateClient().GetAsync("/metrics")).Content.ReadAsStringAsync();
+
+        Assert.Matches(@"fiapgames_users_registrations_total\{result=""success""\} [1-9]", metrics);
+        Assert.Matches(@"fiapgames_users_logins_total\{result=""success""\} [1-9]", metrics);
+        Assert.Matches(@"fiapgames_users_logins_total\{result=""invalid_credentials""\} [1-9]", metrics);
+        Assert.DoesNotContain(email, metrics);
+    }
+
+    [SkippableFact]
     public async Task Health_version_and_config_are_public()
     {
         var client = Factory.CreateClient();

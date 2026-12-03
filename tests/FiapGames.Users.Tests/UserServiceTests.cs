@@ -21,13 +21,14 @@ public class UserServiceTests
     private readonly ITokenService _tokenService = Substitute.For<ITokenService>();
     private readonly IGoogleTokenVerifier _googleTokenVerifier = Substitute.For<IGoogleTokenVerifier>();
     private readonly IPublishEndpoint _publishEndpoint = Substitute.For<IPublishEndpoint>();
+    private readonly IBusinessMetrics _metrics = Substitute.For<IBusinessMetrics>();
     private readonly UserService _sut;
 
     public UserServiceTests()
     {
         var jwtSettings = Options.Create(new JwtSettings { ExpiryMinutes = 60 });
         var logger = Substitute.For<ILogger<UserService>>();
-        _sut = new UserService(_repository, _passwordHasher, _tokenService, _googleTokenVerifier, _publishEndpoint, jwtSettings, logger);
+        _sut = new UserService(_repository, _passwordHasher, _tokenService, _googleTokenVerifier, _publishEndpoint, jwtSettings, _metrics, logger);
     }
 
     [Fact]
@@ -336,5 +337,68 @@ public class UserServiceTests
         _repository.GetByIdsAsync(Arg.Any<IEnumerable<Guid>>(), Arg.Any<CancellationToken>()).Returns(Array.Empty<User>());
 
         Assert.Empty(await _sut.GetDisplayNamesAsync([Guid.NewGuid()]));
+    }
+
+    [Fact]
+    public async Task RegisterAsync_CountsSuccessAndDuplicate()
+    {
+        _repository.GetByEmailAsync("new@example.com").Returns((User?)null);
+        _passwordHasher.Hash("Password123").Returns("hashed-password");
+        await _sut.RegisterAsync(new RegisterUserRequest("Jane Doe", "new@example.com", "Password123"));
+
+        _repository.GetByEmailAsync("taken@example.com").Returns(new User("Existing", "taken@example.com", "hash"));
+        await _sut.RegisterAsync(new RegisterUserRequest("Jane Doe", "taken@example.com", "Password123"));
+
+        _metrics.Received(1).RegistrationAttempted(RegistrationOutcome.Success);
+        _metrics.Received(1).RegistrationAttempted(RegistrationOutcome.EmailAlreadyRegistered);
+    }
+
+    [Fact]
+    public async Task LoginAsync_CountsEachOutcome()
+    {
+        var user = new User("Jane Doe", "jane@example.com", "hashed-password");
+        _repository.GetByEmailAsync("jane@example.com").Returns(user);
+        _tokenService.GenerateToken(user.Id, user.Email, user.Role.ToString()).Returns("jwt-token");
+        _passwordHasher.Verify("Password123", "hashed-password").Returns(true);
+        _passwordHasher.Verify("wrong", "hashed-password").Returns(false);
+
+        await _sut.LoginAsync(new LoginRequest("jane@example.com", "Password123"));
+        await _sut.LoginAsync(new LoginRequest("jane@example.com", "wrong"));
+        _repository.GetByEmailAsync("ghost@example.com").Returns((User?)null);
+        await _sut.LoginAsync(new LoginRequest("ghost@example.com", "Password123"));
+
+        _metrics.Received(1).LoginAttempted(LoginOutcome.Success);
+        _metrics.Received(2).LoginAttempted(LoginOutcome.InvalidCredentials);
+    }
+
+    [Fact]
+    public async Task LoginAsync_CountsLockedAndGoogleOnlyAccounts()
+    {
+        var locked = new User("Locked", "locked@example.com", "hashed-password");
+        for (var i = 0; i < 5; i++) locked.RegisterFailedLogin(DateTime.UtcNow);
+        _repository.GetByEmailAsync("locked@example.com").Returns(locked);
+        _repository.GetByEmailAsync("google@example.com").Returns(User.CreateFromGoogle("G", "google@example.com", "sub-1"));
+
+        await _sut.LoginAsync(new LoginRequest("locked@example.com", "Password123"));
+        await _sut.LoginAsync(new LoginRequest("google@example.com", "Password123"));
+
+        _metrics.Received(1).LoginAttempted(LoginOutcome.Locked);
+        _metrics.Received(1).LoginAttempted(LoginOutcome.GoogleAccountWithoutPassword);
+    }
+
+    [Fact]
+    public async Task LoginWithGoogleAsync_CountsRejectedAndSuccessfulSignIns()
+    {
+        _googleTokenVerifier.VerifyAsync("bad", Arg.Any<CancellationToken>()).Returns((GoogleIdentity?)null);
+        await _sut.LoginWithGoogleAsync(new GoogleLoginRequest("bad"));
+
+        var existing = User.CreateFromGoogle("Jane", "jane@example.com", "sub-1");
+        _googleTokenVerifier.VerifyAsync("good", Arg.Any<CancellationToken>()).Returns(new GoogleIdentity("sub-1", "jane@example.com", "Jane"));
+        _repository.GetByGoogleSubjectIdAsync("sub-1", Arg.Any<CancellationToken>()).Returns(existing);
+        _tokenService.GenerateToken(existing.Id, existing.Email, existing.Role.ToString()).Returns("jwt-token");
+        await _sut.LoginWithGoogleAsync(new GoogleLoginRequest("good"));
+
+        _metrics.Received(1).LoginAttempted(LoginOutcome.GoogleRejected);
+        _metrics.Received(1).LoginAttempted(LoginOutcome.GoogleSuccess);
     }
 }
